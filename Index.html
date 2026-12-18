@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="hi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>मतदाता रजिस्टर</title>
+<style>
+:root{--bg:#e9eef3;--card:#fff;--ink:#16263d;--pen:#1d3fa8;--line:#a9b8cc;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101722;--card:#1a2433;--ink:#e8eef7;--pen:#8fb0ff;--line:#42536d;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;padding:14px;background:var(--bg);color:var(--ink);font:16px "Noto Sans Devanagari",system-ui,sans-serif}
+h1{margin:0 0 10px;font-size:22px;border-bottom:4px double var(--pen)}
+label{display:block;margin:10px 0 3px}
+input{width:100%;padding:11px;font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+#pad{width:100%;height:160px;background:#fff;border:2px dashed var(--pen);border-radius:6px;touch-action:none}
+video,#shot{width:120px;height:150px;object-fit:cover;border:1px solid var(--line);background:#000;border-radius:6px}
+#shot{background:var(--card)}
+button{padding:11px 14px;font:inherit;border:1px solid var(--pen);border-radius:6px;background:var(--card);color:var(--pen)}
+.main{background:#1d3fa8;color:#fff;width:100%;margin-top:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:560px;background:var(--card)}
+th,td{border:1px solid var(--line);padding:5px;text-align:center}
+td img{height:52px;max-width:90px;display:block;margin:auto}
+td img.sig{background:#fff}
+@media print{.noprint{display:none}body{background:#fff;color:#000;--card:#fff}.wrap{overflow:visible}}
+</style></head><body>
+<h1>मतदाता रजिस्टर</h1>
+<div class="noprint">
+<label for="n">मुखिया का नाम</label><input id="n">
+<label for="h">मकान नंबर</label><input id="h">
+<label for="c">कुल मतदाता संख्या</label><input id="c" type="number" min="1" inputmode="numeric">
+<p>ध्यान दें: हस्ताक्षर करते समय आपकी फोटो भी ली जाएगी और इस रजिस्टर में लगेगी।</p>
+<p id="cs" role="status"></p><button id="cb" hidden>कैमरा चालू करें</button>
+<div class="row"><video id="v" autoplay playsinline muted></video><img id="shot" alt="ली गई फोटो"></div>
+<label>हस्ताक्षर</label><canvas id="pad" width="600" height="300"></canvas>
+<div class="row"><button id="clr">हस्ताक्षर मिटाएँ</button></div>
+<button class="main" id="save">रजिस्टर में जोड़ें</button>
+<button id="cancel" hidden>बदलाव रद्द करें</button>
+<p id="msg" role="status"></p>
+</div>
+<div class="wrap"><table><thead><tr><th>क्रम</th><th>मुखिया</th><th>मकान</th><th>मतदाता</th><th>हस्ताक्षर</th><th>फोटो</th><th class="noprint"></th></tr></thead><tbody id="tb"></tbody></table></div>
+<p id="tot"></p>
+<div class="row noprint"><button id="pdf">PDF डाउनलोड</button><button id="pr">प्रिंट</button><button id="dl">Excel (CSV) डाउनलोड</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),pad=$('pad'),x=pad.getContext('2d'),v=$('v');
+let edit=-1,rows=[],photo='',drawing=false,signed=false;
+try{rows=JSON.parse(localStorage.getItem('reg'))||[]}catch(e){}
+const esc=s=>String(s).replace(/[&<>"]/g,m=>'&#'+m.charCodeAt(0)+';');
+const cs=$('cs'),cb=$('cb');
+function noCam(){v.hidden=true;cb.hidden=false;cs.textContent='कैमरा बंद है। बटन दबाकर अनुमति दें।'}
+async function startCam(){
+ try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});v.srcObject=st;v.hidden=false;cb.hidden=true;cs.textContent='कैमरा चालू है।'}
+ catch(e){noCam();if(e&&e.name==='NotAllowedError')cs.textContent='अनुमति बंद है। Chrome में एड्रेस बार के बाएँ आइकन पर टैप करें, अनुमतियाँ → कैमरा → अनुमति दें, फिर पेज रीलोड करें।'}}
+cb.onclick=startCam;
+if(navigator.mediaDevices)startCam();else noCam();
+function setPhoto(src,w,h){const c=document.createElement('canvas');c.width=240;c.height=300;
+const s=Math.max(240/w,300/h);c.getContext('2d').drawImage(src,(240-w*s)/2,(300-h*s)/2,w*s,h*s);
+photo=c.toDataURL('image/jpeg',.7);$('shot').src=photo}
+function pos(e){const r=pad.getBoundingClientRect();return[(e.clientX-r.left)*600/r.width,(e.clientY-r.top)*300/r.height]}
+pad.onpointerdown=e=>{drawing=true;pad.setPointerCapture(e.pointerId);x.lineWidth=5;x.lineCap='round';x.strokeStyle='#1d3fa8';x.beginPath();x.moveTo(...pos(e))};
+pad.onpointermove=e=>{if(!drawing)return;x.lineTo(...pos(e));x.stroke();signed=true};
+pad.onpointerup=pad.onpointercancel=()=>{drawing=false;if(signed&&v.videoWidth)setPhoto(v,v.videoWidth,v.videoHeight)};
+function clearSig(){x.clearRect(0,0,600,300);signed=false;photo='';$('shot').removeAttribute('src')}
+$('clr').onclick=clearSig;
+function draw(){$('tb').innerHTML=rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.n)}${r.e?' (संशोधित)':''}</td><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td><img class="sig" src="${r.s}" alt="हस्ताक्षर"></td><td><img src="${r.p}" alt="फोटो"></td><td class="noprint"><button data-e="${i}">बदलें</button> <button data-i="${i}">हटाएँ</button></td></tr>`).join('');
+$('tot').textContent='कुल मकान: '+rows.length+', कुल मतदाता: '+rows.reduce((a,r)=>a+Number(r.c),0)}
+function store(){try{localStorage.setItem('reg',JSON.stringify(rows));return true}catch(e){return false}}
+$('save').onclick=()=>{const n=$('n').value.trim(),h=$('h').value.trim(),c=$('c').value;
+if(!n||!h||!(c>0))return $('msg').textContent='नाम, मकान नंबर और मतदाता संख्या भरें।';
+if(!signed&&edit<0)return $('msg').textContent='पहले हस्ताक्षर करें।';
+if(signed&&!photo)return $('msg').textContent='फोटो नहीं आई। कैमरे की अनुमति दें और दोबारा हस्ताक्षर करें।';
+const o=rows[edit],d={n,h,c,s:signed?pad.toDataURL():o.s,p:signed?photo:o.p,e:edit>=0};
+if(edit<0)rows.push(d);else rows[edit]=d;
+$('msg').textContent=store()?'जुड़ गया।':'जुड़ गया, पर फोन में सेव नहीं हुआ। अभी PDF बना लें।';
+reset();draw()};
+function reset(){edit=-1;$('n').value=$('h').value=$('c').value='';clearSig();$('save').textContent='रजिस्टर में जोड़ें';$('cancel').hidden=true}
+$('cancel').onclick=()=>{reset();$('msg').textContent=''};
+let armed;
+$('tb').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+if(b.dataset.e!==undefined){reset();edit=+b.dataset.e;const o=rows[edit];$('n').value=o.n;$('h').value=o.h;$('c').value=o.c;$('save').textContent='बदलाव सेव करें';$('cancel').hidden=false;$('msg').textContent='बदलाव करें। नया हस्ताक्षर न करें तो पुराना हस्ताक्षर और फोटो रहेंगे।';scrollTo(0,0);return}
+if(armed!==b){armed=b;b.textContent='पक्का हटाएँ?';return}
+rows.splice(b.dataset.i,1);reset();store();draw()};
+$('pr').onclick=()=>print();
+$('dl').onclick=()=>{const q=s=>'"'+String(s).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+const t='\ufeffमुखिया,मकान,मतदाता\n'+rows.map(r=>[r.n,r.h,r.c].map(q).join(',')).join('\n');
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/csv'}));a.download='register.csv';a.click()};
+const load=src=>new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.src=src});
+$('pdf').onclick=async()=>{if(!window.jspdf)return $('msg').textContent='PDF के लिए इंटरनेट चालू करके पेज दोबारा खोलें।';
+if(!rows.length)return $('msg').textContent='पहले एंट्री जोड़ें।';
+const doc=new jspdf.jsPDF(),c=document.createElement('canvas'),g=c.getContext('2d');c.width=1240;c.height=1754;
+const X=[40,120,450,610,750,1030,1200],H=['क्रम','मुखिया','मकान','मतदाता','हस्ताक्षर','फोटो'];
+const cell=(t,i,y,h)=>{g.strokeRect(X[i],y,X[i+1]-X[i],h);if(t)g.fillText(t,X[i]+8,y+h/2+8,X[i+1]-X[i]-16)};
+for(let k=0;k<rows.length;k++){const j=k%8,y=150+j*190;
+if(!j){if(k)doc.addPage();g.fillStyle='#fff';g.fillRect(0,0,1240,1754);g.fillStyle='#000';g.font='36px sans-serif';g.fillText('मतदाता रजिस्टर',40,60);g.font='24px sans-serif';H.forEach((t,i)=>cell(t,i,90,60))}
+const q=rows[k];[k+1,q.n+(q.e?' (संशोधित)':''),q.h,q.c,'',''].forEach((t,i)=>cell(String(t),i,y,190));
+g.drawImage(await load(q.s),X[4]+5,y+30,270,135);g.drawImage(await load(q.p),X[5]+15,y+5,140,175);
+if(j==7||k==rows.length-1)doc.addImage(c.toDataURL('image/jpeg',.85),'JPEG',0,0,210,297)}
+doc.save('matdata-register.pdf')};
+draw();
+</script></body></html>
